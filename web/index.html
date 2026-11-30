@@ -209,6 +209,11 @@ header .spacer{flex:1}
         <button role="tab" aria-selected="false" data-client="apple">Apple Mail</button>
         <button role="tab" aria-selected="false" data-client="mobile">Phone</button>
       </div>
+      <div class="btns" id="emailItWrap" style="margin-bottom:12px">
+        <button class="btn" id="copyInstallEmail">Copy install email</button>
+        <button class="btn" id="draftInstallEmail">Open as email draft</button>
+      </div>
+      <p class="hint" id="emailItHint" style="margin-top:-8px;margin-bottom:12px">Writes an email to the selected person with their signature link and the steps above for the <span id="emailItClient">Gmail</span> tab. Switch tabs to match their email app first.</p>
       <div data-howto="gmail">
         <ol>
           <li>Click <b>Copy signature</b> above.</li>
@@ -271,6 +276,44 @@ header .spacer{flex:1}
 (function(){
 'use strict';
 const SOCIALS = [['linkedin','LinkedIn'],['x','X'],['instagram','Instagram'],['facebook','Facebook'],['youtube','YouTube'],['tiktok','TikTok']];
+// Plain-text versions of the "Install it" steps above, for the generated email. Keep in sync by hand.
+const INSTALL_LABELS = {gmail:'Gmail', outlook:'Outlook', outlookClassic:'Outlook classic', apple:'Apple Mail', mobile:'your phone'};
+const INSTALL_STEPS = {
+  gmail: [
+    'Click "Copy signature" on your signature page.',
+    'In Gmail on the web, click the gear icon, then "See all settings".',
+    'On the General tab, scroll to Signature, click "Create new", and name it (e.g. "Pepper").',
+    'Click into the box and paste (Cmd+V / Ctrl+V).',
+    'Under Signature defaults, choose it for new emails and on reply/forward.',
+    'Scroll to the bottom and click Save Changes.',
+  ],
+  outlook: [
+    'Click "Copy signature" on your signature page. (New Outlook for Windows, Outlook for Mac, or Outlook on the web.)',
+    'Open Settings (gear) → Accounts → Signatures.',
+    'Click "+ New signature", give it a name, and paste into the editor.',
+    'Set it as the default for new messages and replies/forwards on your hellopepper.com account.',
+    'Click Save.',
+  ],
+  outlookClassic: [
+    'Click "Copy signature" on your signature page.',
+    'In Outlook: File → Options → Mail → Signatures…',
+    'Click New, name it, then paste into the edit box.',
+    'On the right, pick your hellopepper.com account and set New messages and Replies/forwards.',
+    'Click OK.',
+  ],
+  apple: [
+    'Click "Copy signature" on your signature page (Safari or Chrome both work).',
+    'In Mail: the Mail menu → Settings… → Signatures.',
+    'Select your hellopepper.com account in the left column and click +.',
+    'Uncheck "Always match my default message font", or Mail strips the styling.',
+    'Select the placeholder text in the right-hand box and paste.',
+    'Choose it in the "Choose Signature" menu below, then close the window.',
+  ],
+  mobile: [
+    'Gmail app: no setup needed, as long as the app\'s own Mobile signature setting is left empty (Gmail app → Settings → your account → Mobile signature).',
+    'iPhone/iPad Mail app: open your signature page on the phone and tap "Copy signature", then go to Settings → Apps → Mail → Signature, delete "Sent from my iPhone", and paste.',
+  ],
+};
 const DEFAULT_SETTINGS = {
   company:'hello pepper', website:'https://hellopepper.com', logoUrl:'', logoWidth:160, logoHeight:0,
   color:'#bc6045', socialStyle:'text', iconBase:'', companySocials:{}, disclaimer:''
@@ -596,6 +639,19 @@ function download(name, content, type){
 }
 const personalLink = p => `${location.origin}/s/${encodeURIComponent(p.id)}`;
 
+// ---------- install email ----------
+let selectedClient = 'gmail';
+function installEmailContent(p, s){
+  const firstName = String(p.name || '').trim().split(/\s+/)[0] || 'there';
+  const steps = (INSTALL_STEPS[selectedClient] || []).map((line, i) => `${i + 1}. ${line}`).join('\n');
+  const subject = `Your new ${s.company || 'email'} signature`;
+  const body = `Hi ${firstName},\n\n` +
+    `Here's your new email signature:\n${personalLink(p)}\n\n` +
+    `Setup steps for ${INSTALL_LABELS[selectedClient] || 'your email app'}:\n${steps}\n\n` +
+    `Let me know if anything looks off!`;
+  return {subject, body};
+}
+
 $('#copySig').onclick = async () => toast(await copyRich() ? 'Signature copied. Paste it into your email settings.' : 'Copy failed. Select the preview and copy manually.');
 $('#copyHtml').onclick = async () => toast(await copyText(lastHtml) ? 'HTML code copied' : 'Copy failed');
 $('#copyText').onclick = async () => toast(await copyText(lastText) ? 'Plain text copied' : 'Copy failed');
@@ -642,7 +698,20 @@ $$('[data-tab]').forEach(b => b.onclick = () => {
 $$('[data-client]').forEach(b => b.onclick = () => {
   $$('[data-client]').forEach(x => x.setAttribute('aria-selected', x === b));
   $$('[data-howto]').forEach(p => p.classList.toggle('hidden', p.dataset.howto !== b.dataset.client));
+  selectedClient = b.dataset.client;
+  $('#emailItClient').textContent = b.textContent;
 });
+$('#copyInstallEmail').onclick = async () => {
+  const p = currentPerson(); if(!p) return toast('Add a person first');
+  const {subject, body} = installEmailContent(p, state.settings);
+  toast(await copyText(`Subject: ${subject}\n\n${body}`) ? 'Email content copied' : 'Copy failed');
+};
+$('#draftInstallEmail').onclick = () => {
+  const p = currentPerson(); if(!p) return toast('Add a person first');
+  const {subject, body} = installEmailContent(p, state.settings);
+  const to = p.email ? encodeURIComponent(p.email) : '';
+  location.href = `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+};
 $$('[data-bg]').forEach(b => b.onclick = () => {
   $$('[data-bg]').forEach(x => x.setAttribute('aria-pressed', x === b));
   $('#stage').className = 'stage ' + b.dataset.bg;
@@ -658,6 +727,8 @@ function startEmployee(person, settings){
   document.body.classList.add('employee');
   $('#editor').classList.add('hidden');
   $('#shareLink').classList.add('hidden');
+  $('#emailItWrap').classList.add('hidden');
+  $('#emailItHint').classList.add('hidden');
   $('#appTitle').textContent = 'Your email signature';
   $('#appSub').textContent = (person.name ? person.name + ' · ' : '') + 'Copy it, then follow the steps for your email app';
   show('app'); detectLogo(); render();
